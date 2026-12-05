@@ -65,11 +65,6 @@ export function md5(str) {
   return crypto.createHash('md5').update(str, 'utf8').digest('hex')
 }
 
-/** B 站图片处理接口（canvaskit 也导出同名函数，这里给 API 层复用） */
-export function imgApi(imgUrl, width, height) {
-  return `${imgUrl}@${width}w_${height}h_1e_1c.png`
-}
-
 /* ------------------------------------------------------------------ */
 /* 本地模糊搜索（对应 findLocalIdOrName / fuzzySearch）                  */
 /* ------------------------------------------------------------------ */

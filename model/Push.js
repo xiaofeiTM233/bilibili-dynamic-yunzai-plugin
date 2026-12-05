@@ -213,20 +213,21 @@ export async function liveCheck() {
   }
 }
 
-/** 直播数据以 getInfoByRoom 为准：开播推送前无条件拉取并覆盖，请求失败才沿用列表数据 */
+/** 直播数据以房间详情接口为准：开播推送前无条件拉取并覆盖，请求失败才沿用列表数据 */
 async function fillLiveInfo(room) {
   const detail = await Api.getLiveDetail(room.rid).catch((err) => {
     logger.warn(`[bilibili-dynamic] 房间详情查询失败，本次沿用列表数据 ${room.rid}: ${err.message}`)
     return null
   })
   if (!detail) return
-  const cover = detail.cover || detail.keyframe || ''
+  const cover = detail.cover || detail.user_cover || detail.keyframe || ''
   room.uname = detail.uname || room.uname
   room.face = detail.face || room.face
   room.title = detail.title || room.title
   if (cover) room.cover_from_user = cover
   if (detail.area_name) room.area_v2_name = detail.area_name
-  if (detail.live_start_time) room.liveTime = detail.live_start_time
+  const startSec = toSec(detail.live_start_time)
+  if (startSec > 0) room.liveTime = startSec
 }
 
 /** 收集当前在播的房间：关注列表 + 订阅补查 */
@@ -279,22 +280,14 @@ function normalizeRoom(raw, source) {
     uid: String(raw.uid),
     rid,
     room_id: rid,
-    uname: raw.uname ?? raw.name ?? String(raw.uid),
-    title: raw.title ?? '',
-    face: raw.face ?? '',
-    cover_from_user: raw.cover_from_user ?? raw.user_cover ?? raw.cover ?? raw.keyframe ?? '',
-    area_v2_name: raw.area_v2_name ?? raw.area_name ?? raw.parent_area_name ?? '',
+    uname: raw.uname || raw.name || String(raw.uid),
+    title: raw.title || '',
+    face: raw.face || '',
+    cover_from_user: raw.cover_from_user || raw.user_cover || raw.cover || raw.keyframe || '',
+    area_v2_name: raw.area_v2_name || raw.area_name || raw.parent_area_name || '',
     liveTime: liveTimeOf(raw) || nowSec(),
     source,
-    // 原始封面相关字段原样保留，供结果校验日志输出
-    rawCover: {
-      cover_from_user: raw.cover_from_user ?? null,
-      user_cover: raw.user_cover ?? null,
-      cover: raw.cover ?? null,
-      keyframe: raw.keyframe ?? null,
-    },
     rawKeys: Object.keys(raw),
-    rawJson: JSON.stringify(raw),
   }
 }
 
@@ -415,10 +408,7 @@ async function buildLiveMessage(room) {
   const cfg = getConfig()
   const color = Data.subColor(room.uid)
 
-  logger.info(
-    `[bilibili-dynamic] 检测到开播 ${room.uname}(${room.uid}) 房间 ${room.rid} 来源=${room.source} ` +
-      `封面=${room.cover_from_user || '(空，渲染时将使用占位图)'} | 响应 JSON: ${room.rawJson}`,
-  )
+  logger.info(`[bilibili-dynamic] 检测到开播 ${room.uname}(${room.uid}) 房间 ${room.rid}`)
 
   let draw = null
   if (cfg.drawEnable) {

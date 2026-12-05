@@ -26,6 +26,9 @@ export const Api = {
   LIVE_LIST: 'https://api.live.bilibili.com/xlive/web-ucenter/v1/xfetter/GetWebList',
   LIVE_STATUS_BATCH: 'https://api.live.bilibili.com/room/v1/Room/get_status_info_by_uids',
   LIVE_DETAIL: 'https://api.live.bilibili.com/xlive/web-room/v1/index/getInfoByRoom',
+  LIVE_BASE: 'https://api.live.bilibili.com/xlive/web-room/v1/index/getRoomBaseInfo',
+  LIVE_INFO: 'https://api.live.bilibili.com/room/v1/Room/get_info',
+  LIVE_ANCHOR: 'https://api.live.bilibili.com/live_user/v1/UserInfo/get_anchor_in_room',
 
   SEARCH: 'https://api.bilibili.com/x/web-interface/search/type',
   USER_INFO_WBI: 'https://api.bilibili.com/x/space/wbi/acc/info',
@@ -331,19 +334,33 @@ export async function getLiveStatus(uids) {
   return getDataResult(Api.LIVE_STATUS_BATCH, { 'uids[]': uids })
 }
 
-/** 直播间详情：取 data.room_info 拍平返回，补 user_cover/cover_from_user 别名以兼容既有调用 */
+/** 直播间详情：优先 getInfoByRoom（需登录 cookie），失败时回退 getRoomBaseInfo 与 Room/get_info */
 export async function getLiveDetail(roomId) {
-  const data = await getDataResult(Api.LIVE_DETAIL, { room_id: roomId })
-  const info = data?.room_info
-  if (!info) throw new Error(`直播房间详情缺少 room_info (room_id=${roomId})`)
-  const base = data?.anchor_info?.base_info ?? {}
-  const cover = info.cover || info.keyframe || ''
+  const anchor = getDataResult(Api.LIVE_ANCHOR, { roomid: roomId }).catch(() => null)
+  let info = null
+  let base = {}
+  try {
+    const data = await getDataResult(Api.LIVE_DETAIL, { room_id: roomId })
+    info = data?.room_info ?? null
+    base = data?.anchor_info?.base_info ?? {}
+  } catch {}
+  if (!info || !info.cover) {
+    const data = await getDataResult(Api.LIVE_BASE, { req_biz: 'web_room', room_ids: roomId }).catch(() => null)
+    const room = data?.by_room_ids?.[String(roomId)] ?? null
+    if (room) info = { ...room, ...info }
+  }
+  if (!info) info = await getDataResult(Api.LIVE_INFO, { room_id: roomId }).catch(() => null)
+  if (!info) throw new Error(`直播房间详情查询失败 (room_id=${roomId})`)
+  base = { ...(await anchor)?.info, ...base }
+  const cover = info.cover || info.user_cover || info.keyframe || ''
   return {
     ...info,
     uname: info.uname || base.uname || '',
     face: info.face || base.face || '',
-    user_cover: info.user_cover || cover,
-    cover_from_user: info.cover_from_user || cover,
+    user_cover: cover,
+    cover_from_user: cover,
+    keyframe: cover,
+    live_start_time: info.live_start_time || info.live_time || '',
   }
 }
 
