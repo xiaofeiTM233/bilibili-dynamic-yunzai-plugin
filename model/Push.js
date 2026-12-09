@@ -216,13 +216,26 @@ export async function liveCheck() {
   }
 }
 
-/** 直播数据以房间详情接口为准：开播推送前无条件拉取并覆盖，请求失败才沿用列表数据 */
+/** 直播数据以房间详情接口为准：无条件拉取并覆盖；封面为空说明 B 站缓存未就绪，隔几秒重取 */
 async function fillLiveInfo(room) {
-  const detail = await Api.getLiveDetail(room.rid).catch((err) => {
-    logger.warn(`[bilibili-dynamic] 房间详情查询失败，本次沿用列表数据 ${room.rid}: ${err.message}`)
-    return null
-  })
-  if (!detail) return
+  let detail = null
+  let lastErr = null
+  // 开播瞬间三个详情接口可能都拿不到封面，隔 3 秒重取，最多 3 轮
+  for (let attempt = 0; attempt < 3 && !detail?.cover; attempt++) {
+    try {
+      detail = await Api.getLiveDetail(room.rid)
+    } catch (err) {
+      lastErr = err
+      detail = null
+    }
+    if (!detail?.cover && attempt < 2) await sleep(3000)
+  }
+  if (!detail) {
+    if (lastErr) {
+      logger.warn(`[bilibili-dynamic] 房间详情查询失败，本次沿用列表数据 ${room.rid}: ${lastErr.message}`)
+    }
+    return
+  }
   const cover = detail.cover || detail.user_cover || detail.keyframe || ''
   room.uname = detail.uname || room.uname
   room.face = detail.face || room.face
