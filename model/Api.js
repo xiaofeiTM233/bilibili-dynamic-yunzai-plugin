@@ -344,12 +344,16 @@ export async function getLiveDetail(roomId) {
     info = data?.room_info ?? null
     base = data?.anchor_info?.base_info ?? {}
   } catch {}
-  if (!info || !info.cover) {
+  // 封面在开播瞬间可能为空，逐级补取；空值不得覆盖已取得的非空字段
+  if (!info?.cover) {
     const data = await getDataResult(Api.LIVE_BASE, { req_biz: 'web_room', room_ids: roomId }).catch(() => null)
     const room = data?.by_room_ids?.[String(roomId)] ?? null
-    if (room) info = { ...room, ...info }
+    if (room) info = info ? { ...room, ...info, cover: room.cover, title: info.title || room.title } : room
   }
-  if (!info) info = await getDataResult(Api.LIVE_INFO, { room_id: roomId }).catch(() => null)
+  if (!info?.cover) {
+    const extra = await getDataResult(Api.LIVE_INFO, { room_id: roomId }).catch(() => null)
+    if (extra) info = info ? { ...info, cover: extra.user_cover || extra.keyframe || '' } : extra
+  }
   if (!info) throw new Error(`直播房间详情查询失败 (room_id=${roomId})`)
   base = { ...(await anchor)?.info, ...base }
   const cover = info.cover || info.user_cover || info.keyframe || ''
