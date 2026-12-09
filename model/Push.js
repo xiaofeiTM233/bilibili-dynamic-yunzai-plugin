@@ -25,7 +25,7 @@ let lastIndex = 0
 
 let lastDynamic = nowSec()
 let lastLive = nowSec()
-const liveUsers = new Map() // uid -> liveTime
+const liveUsers = new Map() // uid -> 开播快照（liveTime/uname/title/rid）
 
 const queue = []
 let processing = false
@@ -206,7 +206,10 @@ export async function liveCheck() {
       await fillLiveInfo(room)
       queue.push(await buildLiveMessage(room))
       processQueue()
-      if (getConfig().liveCloseNotify) liveUsers.set(room.uid, room.liveTime)
+      // 下播后批量接口不再返回 uname，开播时先存一份快照供下播推送取用
+      if (getConfig().liveCloseNotify) {
+        liveUsers.set(room.uid, { liveTime: room.liveTime, uname: room.uname, title: room.title, rid: room.rid })
+      }
     } catch (err) {
       logger.error(`[bilibili-dynamic] 构建直播消息失败 ${room.uid}: ${err.message}`)
     }
@@ -318,27 +321,31 @@ export async function liveCloseCheck() {
   for (const info of Object.values(statusMap)) {
     if (info.live_status === 1) continue
     const uid = String(info.uid)
-    const liveTime = liveUsers.get(uid)
-    if (liveTime == null) {
+    const snapshot = liveUsers.get(uid)
+    if (snapshot == null) {
       logger.warn(`[bilibili-dynamic] 下播检测: 接口返回的 uid=${uid} 不在开播记录中，跳过下播通知（记录键=[${[...liveUsers.keys()].join(',')}]）`)
       continue
     }
     liveUsers.delete(uid)
+    const liveTime = snapshot.liveTime
+    const uname = info.uname || snapshot.uname || uid
+    const title = info.title || snapshot.title || ''
+    const rid = info.room_id || snapshot.rid
     logger.info(
-      `[bilibili-dynamic] 检测到下播 ${info.uname}(${uid}) 房间 ${info.room_id}，直播时长 ${formatDuration(now - liveTime)}`,
+      `[bilibili-dynamic] 检测到下播 ${uname}(${uid}) 房间 ${rid}，直播时长 ${formatDuration(now - liveTime)}`,
     )
     queue.push({
       kind: 'liveClose',
       contact: null,
-      rid: info.room_id,
+      rid,
       mid: info.uid,
-      name: info.uname,
+      name: uname,
       startTime: formatTime(liveTime),
       endTime: formatTime(now),
       duration: formatDuration(now - liveTime),
-      title: info.title,
+      title,
       area: info.area ?? '',
-      link: `https://live.bilibili.com/${info.room_id}`,
+      link: `https://live.bilibili.com/${rid}`,
     })
     processQueue()
   }
